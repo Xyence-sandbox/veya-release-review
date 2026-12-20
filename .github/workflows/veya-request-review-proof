@@ -1,0 +1,14 @@
+# PROOF ONLY. No inputs or real release verdict.
+name: Request Veya owner-gate proof
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  request:
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1504293999' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.actor_id == '371406680'
+    permissions:
+      id-token: write
+      actions: read
+    uses: Xyence-sandbox/veya-release-review/.github/workflows/veya-review-proof.yml@2c7281b5e1fa3ec97eec28bac543127e80314801
+    with:
+      expected_proof_sha: '2c7281b5e1fa3ec97eec28bac543127e80314801'
