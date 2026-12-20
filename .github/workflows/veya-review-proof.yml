@@ -1,0 +1,144 @@
+# PROOF ONLY. No AWS, customer, source, live signatures or real release verdict.
+name: Veya owner-gate proof (reusable)
+on:
+  workflow_call:
+    inputs:
+      expected_proof_sha:
+        type: string
+        required: true
+permissions: {}
+jobs:
+  evidence:
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1504293999' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.actor_id == '371406680'
+    environment: veya-review-owner-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      id-token: write
+      actions: read
+    steps:
+      - name: Verify owner-gate identity only
+        shell: bash
+        env:
+          REVIEW_GITHUB_TOKEN: ${{ github.token }}
+          PROOF_REUSABLE_SHA: ${{ inputs.expected_proof_sha }}
+        run: |
+          set -euo pipefail
+          p=$(mktemp "${RUNNER_TEMP:?}/veya-proof.XXXXXXXX.mjs")
+          trap 'rm -f -- "$p"' EXIT
+          cat > "$p" <<'VEYA_EXACT_PROOF_NODE'
+          import {createPublicKey,verify,createHash} from 'node:crypto';
+          import {pathToFileURL} from 'node:url';
+          const org='318305443',repo='1504293999',actor='371406680', eid='31478874423';
+          const slug='Xyence-sandbox/veya-release-review',envName='veya-review-owner-gate';
+          const issuer='https://token.actions.githubusercontent.com', audience='veya-owner-gate-proof-only';
+          const reusable=slug+'/.github/workflows/veya-review-proof.yml';
+          const caller=slug+'/.github/workflows/veya-request-review-proof.yml@refs/heads/main';
+          const sha=/^[0-9a-f]{40}$/; const numeric=/^[1-9][0-9]{0,19}$/;
+          function requireThat(o, code){if(!o)throw new Error(code);}
+          function bytes(raw){
+              requireThat(typeof raw==='string'&&raw.length>0&&raw.length<32768&&/^[A-Za-z0-9_-]+$/.test(raw),'TOKEN_FORMAT');
+              const b=Buffer.from(raw,'base64url');requireThat(b.toString('base64url')===raw,'TOKEN_ENCODING');return b;
+          }
+          export function workflowContext(e){
+              requireThat(e.GITHUB_REPOSITORY===slug&&e.GITHUB_REPOSITORY_ID===repo&&e.GITHUB_REF==='refs/heads/main'&&
+                e.GITHUB_EVENT_NAME==='workflow_dispatch'&&e.GITHUB_ACTOR_ID===actor&&e.GITHUB_RUN_ATTEMPT==='1','RUN_CONTEXT');
+              requireThat(numeric.test(e.GITHUB_RUN_ID??'')&&sha.test(e.GITHUB_SHA??'')&&sha.test(e.PROOF_REUSABLE_SHA??''),'RUN_PINS');
+              return {runId:e.GITHUB_RUN_ID, head:e.GITHUB_SHA, target:e.PROOF_REUSABLE_SHA};
+          }
+          export function settings(r,g,b){
+              requireThat(String(r.id)===repo&&String(r.owner?.id)===org&&r.full_name===slug&&r.private===false&&
+                r.default_branch==='main','REPOSITORY');
+              requireThat(String(g.id)===eid&&g.name===envName&&g.can_admins_bypass===false&&
+                g.deployment_branch_policy?.protected_branches===false&&g.deployment_branch_policy?.custom_branch_policies===true,'ENVIRONMENT');
+              const a=g.protection_rules;
+              requireThat(Array.isArray(a)&&a.every(v=>v!==null&&typeof v==='object'&&
+                (v.type==='required_reviewers'||v.type==='branch_policy')),'PROTECTION_RULE_SHAPE');
+              const reviewers=a.filter(v=>v.type==='required_reviewers');
+              const branchMetadata=a.filter(v=>v.type==='branch_policy');
+              requireThat(branchMetadata.length<=1,'PROTECTION_RULE_SHAPE');
+              requireThat(reviewers.length===1&&reviewers[0].prevent_self_review===false&&
+                reviewers[0].reviewers?.length===1&&reviewers[0].reviewers[0].type==='User'&&
+                String(reviewers[0].reviewers[0].reviewer?.id)===actor,'OWNER_REVIEWER');
+              requireThat(b.total_count===1&&b.branch_policies?.length===1&&b.branch_policies[0].name==='main'&&
+                b.branch_policies[0].type==='branch','BRANCH_POLICY');
+          }
+          export function runAndApproval(r,a,x){
+              requireThat(String(r.id)===x.runId&&r.event==='workflow_dispatch'&&r.head_sha===x.head&&r.head_branch==='main'&&
+                String(r.repository?.id)===repo&&String(r.head_repository?.id)===repo&&String(r.actor?.id)===actor&&
+                String(r.triggering_actor?.id)===actor&&String(r.run_attempt)==='1','RUN_READBACK');
+              requireThat(Array.isArray(a)&&a.length<=30,'APPROVAL_SHAPE');
+              const selected=a.filter(item=>item.environments?.some(v=>String(v.id)===eid&&v.name===envName));
+              requireThat(selected.length===1&&selected[0].state==='approved'&&String(selected[0].user?.id)===actor,'OWNER_APPROVAL');
+          }
+          export function claims(token,keys,x,now){
+              const p=token.split('.');requireThat(p.length===3,'TOKEN_FORMAT');
+              const [header,body,sig]=p.map(bytes);const h=JSON.parse(header);
+              requireThat(h.alg==='RS256'&&typeof h.kid==='string'&&!h.jku&&!h.jwk&&!h.x5u,'TOKEN_HEADER');
+              const jwk=keys.filter(k=>k.kid===h.kid&&k.kty==='RSA'&&k.use==='sig'&&k.alg==='RS256');
+              requireThat(jwk.length===1&&verify('RSA-SHA256',Buffer.from(p[0]+'.'+p[1]),
+                createPublicKey({key:jwk[0],format:'jwk'}),sig),'TOKEN_SIGNATURE');
+              const c=JSON.parse(body);
+              const sub='repository_owner_id:'+org+':repository_id:'+repo+':environment:'+envName+
+                ':job_workflow_sha:'+x.target+':event_name:workflow_dispatch';
+              requireThat(c.iss===issuer&&c.aud===audience&&c.sub===sub&&String(c.repository_owner_id)===org&&
+                String(c.repository_id)===repo&&c.repository===slug&&c.environment===envName&&c.ref==='refs/heads/main'&&
+                c.event_name==='workflow_dispatch'&&String(c.actor_id)===actor&&String(c.run_id)===x.runId&&
+                String(c.run_attempt)==='1'&&c.job_workflow_sha===x.target&&c.job_workflow_ref===reusable+'@'+x.target&&
+                c.workflow_sha===x.head&&c.workflow_ref===caller,'TOKEN_CLAIMS');
+              requireThat(Number.isInteger(c.iat)&&Number.isInteger(c.nbf)&&Number.isInteger(c.exp)&&
+                c.nbf<=now+10&&c.iat<=now+10&&c.iat>=now-600&&c.exp>now&&c.exp-c.iat<=600,'TOKEN_FRESHNESS');
+              return {subjectSha256:createHash('sha256').update(sub).digest('hex')};
+          }
+          async function read(url,token){
+              const h={Accept:'application/json'};
+              if(token)h.Authorization='Bearer '+token;
+              if(new URL(url).hostname==='api.github.com')h['X-GitHub-Api-Version']='2022-11-28';
+              const res=await fetch(url,{headers:h,redirect:'error',signal:AbortSignal.timeout(8000)});
+              requireThat(res.ok&&res.body,'READBACK_UNAVAILABLE');
+              let count=0;const chunks=[];
+              for await(const chunk of res.body){
+                  count+=chunk.length;requireThat(count<=262144,'READBACK_SIZE');chunks.push(chunk);
+              }
+              return JSON.parse(Buffer.concat(chunks));
+          }
+          export async function proof(e){
+              const x=workflowContext(e);
+              const tok=e.REVIEW_GITHUB_TOKEN;
+              requireThat(typeof tok==='string'&&tok.length>=10,'GITHUB_AUTH');
+              const base='https://api.github.com/repos/'+slug;
+              const gate=base+'/environments/'+envName;
+              const run=base+'/actions/runs/'+x.runId;
+              const check=async()=>{
+                  settings(...await Promise.all([read('https://api.github.com/repositories/'+repo,tok),
+                    read(gate,tok),read(gate+'/deployment-branch-policies',tok)]));
+                  runAndApproval(...await Promise.all([read(run,tok),read(run+'/approvals',tok)]),x);
+              };
+              await check();
+              const url=new URL(e.ACTIONS_ID_TOKEN_REQUEST_URL);
+              requireThat(url.protocol==='https:'&&url.hostname.endsWith('.actions.githubusercontent.com')&&
+                !url.port&&!url.username&&!url.password&&!url.hash&&!url.searchParams.has('audience'),'OIDC_ENDPOINT');
+              url.searchParams.append('audience',audience);
+              const idAuth=e.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+              requireThat(typeof idAuth==='string'&&idAuth.length>=10,'OIDC_AUTH');
+              const [oidc,jwks]=await Promise.all([read(url,idAuth),read(issuer+'/.well-known/jwks')]);
+              const proof=claims(oidc.value,jwks.keys,x,Math.floor(Date.now()/1000));
+              await check();
+              return {status:'PASS_FOR_IDENTITY_PROOF_ONLY',repositoryId:repo,environmentId:eid,
+                approvalActorId:actor,runId:x.runId,runAttempt:1,reusableWorkflowSha:x.target,
+                callerWorkflowSha:x.head,proofAudience:audience,...proof};
+          }
+          if(import.meta.url===pathToFileURL(process.argv[1]??'').href){
+              try {console.log(JSON.stringify(await proof(process.env)));}
+              catch(e) {
+                  const codes=['RUN_CONTEXT','RUN_PINS','REPOSITORY','ENVIRONMENT','PROTECTION_RULE_SHAPE','OWNER_REVIEWER','BRANCH_POLICY',
+                    'RUN_READBACK','APPROVAL_SHAPE','OWNER_APPROVAL','TOKEN_FORMAT','TOKEN_ENCODING','TOKEN_HEADER',
+                    'TOKEN_SIGNATURE','TOKEN_CLAIMS','TOKEN_FRESHNESS','READBACK_UNAVAILABLE','READBACK_SIZE',
+                    'GITHUB_AUTH','OIDC_ENDPOINT','OIDC_AUTH'];
+                  const safe=codes.includes(e?.message)?e.message:'READBACK_OR_FORMAT';
+                  console.log('HOLD: '+safe);process.exitCode=22;
+              }
+          }
+          VEYA_EXACT_PROOF_NODE
+          node "$p"
+          
