@@ -1,0 +1,47 @@
+# REVIEW TEMPLATE; use render.py with a verified published reusable Git SHA.
+name: Request Veya owner-gated verdict
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Probe identity only, or sign an opaque review commitment (owner appointment required)
+        type: choice
+        options: [probe, sign]
+        default: probe
+        required: true
+      commitment:
+        description: Opaque sha256 commitment only (blank for probe). Never paste private packet, source, digest or salt.
+        type: string
+        required: false
+      verdict:
+        description: NONE for probe, otherwise PASS or HOLD
+        type: choice
+        options: [NONE, PASS, HOLD]
+        default: NONE
+        required: true
+permissions: {}
+jobs:
+  probe:
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1504293999' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.actor_id == '371406680' && inputs.mode == 'probe'
+    permissions:
+      id-token: write
+      actions: read
+    uses: &reviewer_reusable Xyence-sandbox/veya-release-review/.github/workflows/veya-independent-review.yml@df4e87b02612076ad34987e4625c0f1d27307f36
+    with:
+      expected_reusable_sha: &reviewer_sha 'df4e87b02612076ad34987e4625c0f1d27307f36'
+      mode: probe
+      commitment: ${{ inputs.commitment }}
+      verdict: ${{ inputs.verdict }}
+  sign:
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1504293999' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.actor_id == '371406680' && inputs.mode == 'sign'
+    permissions:
+      id-token: write
+      actions: read
+    uses: *reviewer_reusable
+    with:
+      expected_reusable_sha: *reviewer_sha
+      mode: sign
+      commitment: ${{ inputs.commitment }}
+      verdict: ${{ inputs.verdict }}
+    secrets:
+      VEYA_REVIEW_SIGN_CONFIG: ${{ secrets.VEYA_REVIEW_SIGN_CONFIG }}
