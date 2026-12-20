@@ -1,0 +1,34 @@
+# REVIEW TEMPLATE; use render.py with a verified published reusable Git SHA.
+name: Request Veya owner-gated verdict
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Probe identity only, or sign an opaque review commitment (owner appointment required)
+        type: choice
+        options: [probe, sign]
+        default: probe
+        required: true
+      commitment:
+        description: Opaque sha256 commitment only (blank for probe). Never paste private packet, source, digest or salt.
+        type: string
+        required: false
+      verdict:
+        description: NONE for probe, otherwise PASS or HOLD
+        type: choice
+        options: [NONE, PASS, HOLD]
+        default: NONE
+        required: true
+permissions: {}
+jobs:
+  request:
+    if: github.event_name == 'workflow_dispatch' && github.repository_id == '1504293999' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.actor_id == '371406680'
+    permissions:
+      id-token: write
+      actions: read
+    uses: Xyence-sandbox/veya-release-review/.github/workflows/veya-independent-review.yml@59ca50d3e92e79500b1e1a38fc6ab77cb5dab873
+    with:
+      expected_reusable_sha: '59ca50d3e92e79500b1e1a38fc6ab77cb5dab873'
+      mode: ${{ inputs.mode }}
+      commitment: ${{ inputs.commitment }}
+      verdict: ${{ inputs.verdict }}
